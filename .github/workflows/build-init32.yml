@@ -1,0 +1,25 @@
+name: Build init32 only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build compiler image
+        run: docker build -t echomuse-compiler device/compiler/
+      - name: Compile init32 (armv7a, for FireOS 6)
+        run: |
+          mkdir -p emos/build
+          docker run --rm -v "${{ github.workspace }}/emos":/emos -w /emos \
+            echomuse-compiler bash -lc \
+            "/opt/android/ndk/21.4.7075529/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi21-clang -static -O2 -Wall -o build/init32 init/init.c"
+          file emos/build/init32
+          ls -lh emos/build/init32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: init32
+          path: emos/build/init32
+          if-no-files-found: error
