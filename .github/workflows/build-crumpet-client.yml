@@ -1,0 +1,57 @@
+name: Build crumpet client only
+
+# Builds the device client from this branch's source, with the same compiler
+# image and flags as release.yml, and keeps it as an artifact. No release, no
+# secrets. The version is the v2.21.0 device code plus the 13 commits of the
+# emos-crumpet branch, at the source commit named in it.
+on:
+  push:
+    branches: [build-crumpet-client]
+
+permissions:
+  contents: read
+
+env:
+  CLIENT_VERSION: v2.21.0-13-g5bd8b91a
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Build compiler image
+        run: docker build -t echomuse-compiler device/compiler/
+      - name: Compile
+        run: |
+          mkdir -p device/build
+          docker run --rm \
+            --entrypoint bash \
+            -e CGO_LDFLAGS="-Wl,--hash-style=both" \
+            -v "$PWD/device":/sdk \
+            -v "$PWD/GoTinyAlsa":/GoTinyAlsa \
+            echomuse-compiler \
+            -c "cd /sdk && go build \
+              -tags server \
+              -ldflags \"-X github.com/wilbowes/EchoMuse/internal/client.Version=$CLIENT_VERSION \
+                         -X github.com/wilbowes/EchoMuse/internal/client.BuildUnix=$(date +%s)\" \
+              -o build/server \
+              ./cmd/"
+      - name: Verify binary
+        run: |
+          file device/build/server
+          file device/build/server | grep -q "ARM"
+          for s in "$CLIENT_VERSION" A1RABVCI4QCIKC TDM_Capture DL1_Playback; do
+            grep -aqF "$s" device/build/server || { echo "::error::missing $s"; exit 1; }
+          done
+          ls -l device/build/server
+          md5sum device/build/server
+          sha256sum device/build/server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crumpet-client
+          path: device/build/server
+          if-no-files-found: error
